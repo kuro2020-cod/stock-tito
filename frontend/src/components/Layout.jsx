@@ -141,7 +141,8 @@ const Layout = ({ children }) => {
       icon: Settings,
       children: [
         { path: '/usuarios', icon: Users, label: 'Usuarios', adminOnly: true },
-        { path: '/ticket', icon: Printer, label: 'Ticket de compra', adminOnly: true }
+        { path: '/ticket', icon: Printer, label: 'Ticket de compra', adminOnly: true },
+        { path: '/impresora', icon: Printer, label: 'Impresora' }
       ]
     }
   ]

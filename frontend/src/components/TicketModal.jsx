@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Printer, X } from 'lucide-react'
-import { ticketConfigAPI } from '../services/api'
+import { enviarTicketAImpresora } from '../utils/imprimirTicket'
 
 export default function TicketModal({ html, onClose, titulo = 'Ticket de compra' }) {
   const [enviando, setEnviando] = useState(false)
@@ -15,8 +15,12 @@ export default function TicketModal({ html, onClose, titulo = 'Ticket de compra'
     setEnviando(true)
     setAviso('')
     try {
-      await ticketConfigAPI.imprimir(html)
-      setAviso('Enviado a la impresora.')
+      const modo = await enviarTicketAImpresora(html)
+      setAviso(
+        modo === 'servidor'
+          ? 'Enviado a la impresora de la PC principal.'
+          : 'Enviado a la impresora de esta PC.'
+      )
       clearTimeout(cierreTimer.current)
       cierreTimer.current = setTimeout(onClose, 3000)
     } catch (error) {

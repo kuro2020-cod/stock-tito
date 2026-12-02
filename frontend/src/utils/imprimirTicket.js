@@ -1,6 +1,7 @@
 import { ticketConfigAPI } from '../services/api'
 
 const CACHE_KEY = 'stock-ticket-config'
+const DESTINO_KEY = 'stock-ticket-destino'
 
 const METODOS = {
   efectivo: 'Efectivo',
@@ -38,6 +39,47 @@ export function configTicketEnCache() {
 export function guardarConfigTicketCache(cfg) {
   if (!cfg || typeof cfg !== 'object') return
   localStorage.setItem(CACHE_KEY, JSON.stringify(cfg))
+}
+
+/** `local`: impresora de esta PC. `servidor`: la de la PC donde está instalado el sistema. */
+export function destinoImpresion() {
+  return localStorage.getItem(DESTINO_KEY) === 'servidor' ? 'servidor' : 'local'
+}
+
+export function guardarDestinoImpresion(valor) {
+  localStorage.setItem(DESTINO_KEY, valor === 'servidor' ? 'servidor' : 'local')
+}
+
+function imprimirEnEstaPc(html) {
+  const iframe = document.createElement('iframe')
+  iframe.setAttribute('aria-hidden', 'true')
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+  document.body.appendChild(iframe)
+  const win = iframe.contentWindow
+  const doc = win.document
+  doc.open()
+  doc.write(html)
+  doc.close()
+  const limpiar = () => setTimeout(() => iframe.remove(), 400)
+  win.onafterprint = limpiar
+  setTimeout(() => {
+    try {
+      win.focus()
+      win.print()
+    } catch {
+      limpiar()
+    }
+  }, 150)
+  setTimeout(limpiar, 20000)
+}
+
+export async function enviarTicketAImpresora(html) {
+  if (destinoImpresion() === 'servidor') {
+    await ticketConfigAPI.imprimir(html)
+    return 'servidor'
+  }
+  imprimirEnEstaPc(html)
+  return 'local'
 }
 
 const fmtMoney = (n) =>

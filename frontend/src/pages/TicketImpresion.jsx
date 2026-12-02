@@ -102,7 +102,7 @@ export default function TicketImpresion() {
         <div>
           <h2 className="page-title">Ticket de compra</h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Al terminar una venta se abre este mismo cuadro, con el ticket y el botón Imprimir.
+            Al terminar una venta se abre el ticket. Dónde imprime cada PC se elige en Sistema → Impresora.
           </p>
         </div>
       </div>

@@ -18,6 +18,7 @@ import Estadisticas from './pages/Estadisticas'
 import Ventas from './pages/Ventas'
 import Usuarios from './pages/Usuarios'
 import TicketImpresion from './pages/TicketImpresion'
+import Impresora from './pages/Impresora'
 import CierreCaja from './pages/CierreCaja'
 import Promociones from './pages/Promociones'
 import PagoProveedores from './pages/PagoProveedores'
@@ -134,6 +135,7 @@ function AppRoutes() {
             </AdminOnly>
           }
         />
+        <Route path="/impresora" element={<Impresora />} />
         <Route path="/pago-proveedores" element={<PagoProveedores />} />
         <Route path="/retiros" element={<Retiros />} />
         <Route path="/ingresos-efectivo" element={<IngresosEfectivo />} />
