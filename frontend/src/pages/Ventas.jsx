@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { productosAPI, ventasAPI, promocionesAPI, incidenciasAPI, fiadosAPI, cajaAPI, mercadopagoAPI, retirosAPI } from '../services/api'
+import { productosAPI, ventasAPI, promocionesAPI, incidenciasAPI, fiadosAPI, cajaAPI, mercadopagoAPI, retirosAPI, ticketConfigAPI } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useCarrito } from '../context/CarritoContext'
 import InicioCajaModal from '../components/InicioCajaModal'
@@ -34,6 +34,8 @@ import {
   fmtCantidadStock
 } from '../utils/unidades'
 import { fmtMoney, promoVigente, textoIncluyeItemsPromo } from '../utils/promociones'
+import { guardarConfigTicketCache, prepararHtmlTicket } from '../utils/imprimirTicket'
+import TicketModal from '../components/TicketModal'
 import { resolverPagosCombinados } from '../utils/pagosCombinados'
 import {
   validarStockPromo,
@@ -179,6 +181,7 @@ const Ventas = () => {
   /** Si hay POS configurado, usar cobro QR con monto; si no, modal de verificación manual. */
   const [mpQrCobroDisponible, setMpQrCobroDisponible] = useState(false)
   const [showCobrarModal, setShowCobrarModal] = useState(false)
+  const [ticketHtml, setTicketHtml] = useState(null)
   const [metodoPago, setMetodoPago] = useState('')
   const [pagoCombinado, setPagoCombinado] = useState(false)
   const [montosPago, setMontosPago] = useState(() => ({
@@ -387,6 +390,13 @@ const Ventas = () => {
       setLoading(false)
     }
   }, [showToast])
+
+  useEffect(() => {
+    ticketConfigAPI
+      .get()
+      .then(({ data }) => guardarConfigTicketCache(data))
+      .catch(() => {})
+  }, [])
 
   const loadPromociones = useCallback(async () => {
     try {
@@ -1862,10 +1872,23 @@ const Ventas = () => {
   }
 
   const ejecutarRegistroVenta = async (payload) => {
+    const ticketExtra = payload?.ticketExtra || null
+    const body = { ...payload }
+    delete body.ticketExtra
     setSubmitting(true)
     try {
-      const { data } = await ventasAPI.registrar(payload)
+      const { data } = await ventasAPI.registrar(body)
       showToast({ type: 'venta', importe: data.totalImporte, lineas: data.lineas })
+      try {
+        const html = await prepararHtmlTicket(data, ticketExtra)
+        if (html) setTicketHtml(html)
+      } catch {
+        showToast({
+          type: 'msg',
+          variant: 'warn',
+          message: 'La venta quedó registrada, pero no se pudo armar el ticket.'
+        })
+      }
       if (Number(data?.fiadosCobrados || 0) > 0) {
         setTimeout(() => {
           showToast({
@@ -1894,6 +1917,7 @@ const Ventas = () => {
       await loadProductos()
       focusSearch()
     } catch (e) {
+      if (ventana && !ventana.closed) ventana.close()
       showToast({
         type: 'msg',
         variant: 'error',
@@ -2120,6 +2144,10 @@ const Ventas = () => {
       if (payMetodo === 'transferencia') montoTransferencia = totalRed
     }
 
+    payload.ticketExtra = {
+      recibido: paymentOverride?.montoRecibidoEfectivo || ''
+    }
+
     // Si hay transferencia, mostrar comprobación de MP antes de registrar.
     if (montoTransferencia > 0.009) {
       setVerifTransferencia({ payload, montoEsperado: montoTransferencia })
@@ -2137,7 +2165,7 @@ const Ventas = () => {
             sugerido={sugeridoCaja}
             onConfirm={confirmarInicioCaja}
             submitting={abriendoCaja}
-            puedeEditarMonto={!esVendedorSolo}
+            puedeEditarMonto
           />
         )}
         Cargando productos…
@@ -2152,9 +2180,11 @@ const Ventas = () => {
           sugerido={sugeridoCaja}
           onConfirm={confirmarInicioCaja}
           submitting={abriendoCaja}
-          puedeEditarMonto={!esVendedorSolo}
+          puedeEditarMonto
         />
       )}
+
+      {ticketHtml && <TicketModal html={ticketHtml} onClose={() => setTicketHtml(null)} />}
 
       {showCobrarModal && (
         <CobrarVentaModal

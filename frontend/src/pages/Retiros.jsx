@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2, AlertCircle, X } from 'lucide-react'
 import { retirosAPI } from '../services/api'
 import { hoyLocalISO } from '../utils/fechas'
+import SelectorCaja from '../components/SelectorCaja'
 
 const fmtMoney = (n) =>
   `$${Number(n || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -37,17 +38,23 @@ const Retiros = () => {
   const [guardandoEf, setGuardandoEf] = useState(false)
   const [confirmacion, setConfirmacion] = useState(null)
 
+  const [todasLasCajas, setTodasLasCajas] = useState(false)
+
   const loadHistorial = useCallback(async () => {
     setLoadingHist(true)
     try {
-      const { data } = await retirosAPI.listar({ tipo: 'efectivo', limit: 40 })
+      const { data } = await retirosAPI.listar({
+        tipo: 'efectivo',
+        limit: 40,
+        ...(todasLasCajas ? { todas: 1 } : {})
+      })
       setHistorial(Array.isArray(data) ? data : [])
     } catch (e) {
       console.error(e)
     } finally {
       setLoadingHist(false)
     }
-  }, [])
+  }, [todasLasCajas])
 
   useEffect(() => {
     loadHistorial()
@@ -167,9 +174,12 @@ const Retiros = () => {
       </form>
 
       <section className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+        <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-gray-800">Últimos retiros de efectivo</h2>
-          <span className="text-xs text-gray-500">{hoyLocalISO()}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <SelectorCaja todas={todasLasCajas} onChange={setTodasLasCajas} />
+            <span className="text-xs text-gray-500">{hoyLocalISO()}</span>
+          </div>
         </div>
         {loadingHist ? (
           <p className="p-6 text-center text-sm text-gray-500">Cargando…</p>

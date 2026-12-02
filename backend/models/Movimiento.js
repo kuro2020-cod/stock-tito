@@ -15,15 +15,18 @@ export class Movimiento {
     const offsetRaw = options.offset != null ? Number(options.offset) : 0;
     const limit = Math.min(Math.max(Number.isFinite(limitRaw) ? limitRaw : 50000, 1), 100000);
     const offset = Math.max(Number.isFinite(offsetRaw) ? offsetRaw : 0, 0);
+    // Con `ventasDe`, las ventas se limitan a esa caja; los movimientos de stock son compartidos.
+    const aliases = Array.isArray(options.ventasDe) ? options.ventasDe : null;
     const movimientos = await db.all(
       `
       SELECT m.*, p.nombre as producto_nombre, p.codigo as producto_codigo
       FROM movimientos m
       JOIN productos p ON m.producto_id = p.id
+      ${aliases ? `WHERE (m.tipo <> 'salida' OR m.usuario = ANY(?::text[]))` : ''}
       ORDER BY m.fecha DESC
       LIMIT ? OFFSET ?
     `,
-      [limit, offset]
+      aliases ? [aliases, limit, offset] : [limit, offset]
     );
     return movimientos;
   }

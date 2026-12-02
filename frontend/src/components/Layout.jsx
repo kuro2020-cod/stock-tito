@@ -31,7 +31,8 @@ import {
   ChevronDown,
   Settings,
   CalendarClock,
-  Menu
+  Menu,
+  Printer
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
@@ -138,7 +139,10 @@ const Layout = ({ children }) => {
       id: 'sistema',
       label: 'Sistema',
       icon: Settings,
-      children: [{ path: '/usuarios', icon: Users, label: 'Usuarios', adminOnly: true }]
+      children: [
+        { path: '/usuarios', icon: Users, label: 'Usuarios', adminOnly: true },
+        { path: '/ticket', icon: Printer, label: 'Ticket de compra', adminOnly: true }
+      ]
     }
   ]
     .map((section) => {

@@ -9,7 +9,3 @@ export function aliasesUsuario(authUser) {
   if (!aliases.length) aliases.push('Sistema');
   return aliases;
 }
-
-export function esUsuarioVendedor(authUser) {
-  return String(authUser?.rol || '').toUpperCase() === 'USER';
-}

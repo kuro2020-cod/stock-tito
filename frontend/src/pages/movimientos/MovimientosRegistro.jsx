@@ -4,9 +4,11 @@ import { movimientosAPI } from '../../services/api'
 import { ArrowDownCircle, ArrowUpCircle, RotateCcw, Search, ArrowLeft, Truck } from 'lucide-react'
 import {
   parsePagosDesglose,
-  consolidarPromosEnMovimientos
+  agruparVentasEnMovimientos
 } from '../../utils/movimientosPromo'
+import VentaDetalleModal from '../../components/VentaDetalleModal'
 import { hoyLocalISO } from '../../utils/fechas'
+import SelectorCaja from '../../components/SelectorCaja'
 
 const hoyISO = hoyLocalISO
 
@@ -57,11 +59,14 @@ const MovimientosRegistro = () => {
   const [fechaDesde, setFechaDesde] = useState(() => hoyISO())
   const [fechaHasta, setFechaHasta] = useState(() => hoyISO())
   const [currentPage, setCurrentPage] = useState(1)
+  const [todasLasCajas, setTodasLasCajas] = useState(false)
+  const [ventaAbierta, setVentaAbierta] = useState(null)
   const itemsPerPage = 10
 
   useEffect(() => {
     loadMovimientos()
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [todasLasCajas])
 
   useEffect(() => {
     filtrarMovimientos()
@@ -73,7 +78,7 @@ const MovimientosRegistro = () => {
 
   const loadMovimientos = async () => {
     try {
-      const response = await movimientosAPI.getAll({ limit: 100000 })
+      const response = await movimientosAPI.getAll({ limit: 100000, ...(todasLasCajas ? { todas: 1 } : {}) })
       setMovimientos(response.data)
       setMovimientosFiltrados(response.data)
     } catch (error) {
@@ -84,12 +89,13 @@ const MovimientosRegistro = () => {
   }
 
   const filtrarMovimientos = () => {
-    let filtrados = [...movimientos]
+    let filtrados = agruparVentasEnMovimientos(movimientos)
 
     if (searchTerm) {
       const term = searchTerm.toLowerCase()
       filtrados = filtrados.filter(
         (m) =>
+          m._busqueda?.includes(term) ||
           m.producto_nombre?.toLowerCase().includes(term) ||
           m.producto_codigo?.toLowerCase().includes(term) ||
           m.promo_nombre?.toLowerCase().includes(term) ||
@@ -115,7 +121,7 @@ const MovimientosRegistro = () => {
       filtrados = filtrados.filter((m) => new Date(m.fecha) <= hasta)
     }
 
-    setMovimientosFiltrados(consolidarPromosEnMovimientos(filtrados))
+    setMovimientosFiltrados(filtrados)
   }
 
   const totalPages = Math.max(1, Math.ceil(movimientosFiltrados.length / itemsPerPage))
@@ -213,6 +219,9 @@ const MovimientosRegistro = () => {
       const total = Number(m.monto_total)
       return Number.isFinite(total) ? -total : null
     }
+    if (m._esVentaAgrupada && m._importeVenta != null) {
+      return Number(m._importeVenta)
+    }
     if (m._esPromoAgrupada && m._importePromo != null) {
       return Number(m._importePromo)
     }
@@ -267,6 +276,12 @@ const MovimientosRegistro = () => {
 
       <div className="page-toolbar">
         <h2 className="page-title">Movimientos</h2>
+        <SelectorCaja todas={todasLasCajas} onChange={setTodasLasCajas} className="mt-3" />
+        {!todasLasCajas && (
+          <p className="mt-2 text-xs text-gray-500">
+            Ventas y pagos a proveedores de tu caja. Las entradas, bajas y ajustes de stock se ven siempre completos.
+          </p>
+        )}
       </div>
 
       <div className="bg-white rounded-lg shadow p-4 mb-6">
@@ -373,7 +388,13 @@ const MovimientosRegistro = () => {
               </thead>
               <tbody className="divide-y divide-gray-200">
                 {movimientosPaginados.map((movimiento) => (
-                  <tr key={movimiento.id} className="hover:bg-gray-50">
+                  <tr
+                    key={movimiento.id}
+                    className={`hover:bg-gray-50 ${movimiento._esVentaAgrupada ? 'cursor-pointer' : ''}`}
+                    onClick={() => {
+                      if (movimiento._esVentaAgrupada) setVentaAbierta(movimiento)
+                    }}
+                  >
                     <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-900">
                       {formatDate(movimiento.fecha)}
                     </td>
@@ -405,7 +426,7 @@ const MovimientosRegistro = () => {
                       </div>
                     </td>
                     <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-right text-sm font-medium text-gray-900 hidden sm:table-cell">
-                      {movimiento.tipo === 'pago_proveedor' ? (
+                      {movimiento._esVentaAgrupada || movimiento.tipo === 'pago_proveedor' ? (
                         '—'
                       ) : (
                         <>
@@ -418,7 +439,9 @@ const MovimientosRegistro = () => {
                       )}
                     </td>
                     <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-right text-sm text-gray-600 hidden lg:table-cell">
-                      {precioVentaMov(movimiento) != null
+                      {movimiento._esVentaAgrupada
+                        ? '—'
+                        : precioVentaMov(movimiento) != null
                         ? `$${precioVentaMov(movimiento).toLocaleString('es-ES', {
                             minimumFractionDigits: 2,
                             maximumFractionDigits: 2
@@ -481,6 +504,7 @@ const MovimientosRegistro = () => {
           </div>
         </div>
       )}
+      {ventaAbierta && <VentaDetalleModal venta={ventaAbierta} onClose={() => setVentaAbierta(null)} />}
     </div>
   )
 }

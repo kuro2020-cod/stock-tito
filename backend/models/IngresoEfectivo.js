@@ -32,12 +32,16 @@ export class IngresoEfectivo {
     return this._map(row);
   }
 
-  static async listar({ limit = 50, offset = 0, desde = null, hasta = null } = {}) {
+  static async listar({ limit = 50, offset = 0, desde = null, hasta = null, usuarioId = null } = {}) {
     const lim = Math.min(Math.max(Number(limit) || 50, 1), 500);
     const off = Math.max(Number(offset) || 0, 0);
     const where = [];
     const params = [];
 
+    if (usuarioId != null) {
+      where.push('usuario_id = ?');
+      params.push(usuarioId);
+    }
     if (desde) {
       where.push('fecha::date >= ?::date');
       params.push(String(desde).trim());

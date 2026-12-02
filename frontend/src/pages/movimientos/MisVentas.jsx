@@ -3,8 +3,9 @@ import { ShoppingBag, Search } from 'lucide-react'
 import { movimientosAPI } from '../../services/api'
 import {
   parsePagosDesglose,
-  consolidarPromosEnMovimientos
+  agruparVentasEnMovimientos
 } from '../../utils/movimientosPromo'
+import VentaDetalleModal from '../../components/VentaDetalleModal'
 import { hoyLocalISO } from '../../utils/fechas'
 
 const hoyISO = hoyLocalISO
@@ -31,6 +32,7 @@ const precioVentaMov = (m) => {
 }
 
 const importeSalida = (m) => {
+  if (m._esVentaAgrupada && m._importeVenta != null) return Number(m._importeVenta)
   if (m._esPromoAgrupada && m._importePromo != null) return Number(m._importePromo)
   const p = precioVentaMov(m)
   if (p == null) return null
@@ -90,6 +92,7 @@ const MisVentas = () => {
   const [filterMetodoPago, setFilterMetodoPago] = useState('todos')
   const [fechaDesde, setFechaDesde] = useState(() => hoyISO())
   const [fechaHasta, setFechaHasta] = useState(() => hoyISO())
+  const [ventaAbierta, setVentaAbierta] = useState(null)
 
   useEffect(() => {
     const load = async () => {
@@ -108,12 +111,13 @@ const MisVentas = () => {
   }, [])
 
   const ventasFiltradas = useMemo(() => {
-    let out = [...ventas]
+    let out = agruparVentasEnMovimientos(ventas)
 
     if (searchTerm.trim()) {
       const t = searchTerm.trim().toLowerCase()
       out = out.filter(
         (m) =>
+          m._busqueda?.includes(t) ||
           m.producto_nombre?.toLowerCase().includes(t) ||
           m.producto_codigo?.toLowerCase().includes(t) ||
           m.promo_nombre?.toLowerCase().includes(t) ||
@@ -140,7 +144,7 @@ const MisVentas = () => {
       })
     }
 
-    return consolidarPromosEnMovimientos(out)
+    return out
   }, [ventas, searchTerm, filterMetodoPago, fechaDesde, fechaHasta])
 
   const total = useMemo(
@@ -306,7 +310,13 @@ const MisVentas = () => {
               </thead>
               <tbody className="divide-y divide-gray-200">
                 {ventasFiltradas.map((m) => (
-                  <tr key={m.id} className="hover:bg-gray-50">
+                  <tr
+                    key={m.id}
+                    className={`hover:bg-gray-50 ${m._esVentaAgrupada ? 'cursor-pointer' : ''}`}
+                    onClick={() => {
+                      if (m._esVentaAgrupada) setVentaAbierta(m)
+                    }}
+                  >
                     <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-900">{fmtDate(m.fecha)}</td>
                     <td className="px-3 sm:px-6 py-3 sm:py-4 text-sm font-medium text-gray-900">
                       {m._esPromoAgrupada ? (
@@ -322,10 +332,12 @@ const MisVentas = () => {
                     </td>
                     <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-500 hidden md:table-cell">{m.producto_codigo || '-'}</td>
                     <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-right text-gray-900 hidden sm:table-cell">
-                      {Number(m.cantidad).toLocaleString('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 3 })}
+                      {m._esVentaAgrupada
+                        ? '—'
+                        : Number(m.cantidad).toLocaleString('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 3 })}
                     </td>
                     <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-right text-gray-700 hidden lg:table-cell">
-                      {precioVentaMov(m) != null ? fmtMoney(precioVentaMov(m)) : '—'}
+                      {m._esVentaAgrupada ? '—' : precioVentaMov(m) != null ? fmtMoney(precioVentaMov(m)) : '—'}
                     </td>
                     <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-right font-medium text-gray-800">
                       {importeSalida(m) != null ? fmtMoney(importeSalida(m)) : '—'}
@@ -344,6 +356,7 @@ const MisVentas = () => {
           </div>
         )}
       </div>
+      {ventaAbierta && <VentaDetalleModal venta={ventaAbierta} onClose={() => setVentaAbierta(null)} />}
     </div>
   )
 }

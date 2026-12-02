@@ -1,6 +1,7 @@
 import express from 'express';
 import { PagoProveedor } from '../models/PagoProveedor.js';
 import { requireAdmin } from '../middleware/auth.js';
+import { usuarioIdDeCaja } from '../utils/alcanceCaja.js';
 
 const router = express.Router();
 
@@ -14,7 +15,7 @@ router.get('/', async (req, res) => {
     const fecha = normalizarFecha(req.query.fecha);
     const desde = normalizarFecha(req.query.desde);
     const hasta = normalizarFecha(req.query.hasta);
-    const rows = await PagoProveedor.listar({ fecha, desde, hasta });
+    const rows = await PagoProveedor.listar({ fecha, desde, hasta, usuarioId: usuarioIdDeCaja(req) });
     res.json(rows);
   } catch (error) {
     res.status(500).json({ error: error.message });

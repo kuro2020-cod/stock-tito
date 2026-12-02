@@ -4,6 +4,7 @@ import { pagosProveedoresAPI } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { esRolAdmin } from '../utils/roles'
 import { hoyLocalISO } from '../utils/fechas'
+import SelectorCaja from '../components/SelectorCaja'
 
 const METODOS = [
   { key: 'efectivo', label: 'Efectivo' },
@@ -66,11 +67,12 @@ const PagoProveedores = () => {
   const [pagoCombinado, setPagoCombinado] = useState(false)
   const [metodoPago, setMetodoPago] = useState('efectivo')
   const [montosPago, setMontosPago] = useState({ efectivo: '', transferencia: '' })
+  const [todasLasCajas, setTodasLasCajas] = useState(false)
 
   const cargar = useCallback(async () => {
     setLoading(true)
     try {
-      const params = {}
+      const params = todasLasCajas ? { todas: 1 } : {}
       if (desde && hasta && desde === hasta) {
         params.fecha = desde
       } else {
@@ -86,7 +88,7 @@ const PagoProveedores = () => {
     } finally {
       setLoading(false)
     }
-  }, [desde, hasta])
+  }, [desde, hasta, todasLasCajas])
 
   useEffect(() => {
     cargar()
@@ -350,6 +352,7 @@ const PagoProveedores = () => {
             >
               Hoy
             </button>
+            <SelectorCaja todas={todasLasCajas} onChange={setTodasLasCajas} />
             <div className="rounded-lg bg-red-50 border border-red-100 px-4 py-2 sm:ml-auto">
               <p className="text-xs text-red-700">Total del período</p>
               <p className="text-lg font-bold text-red-800">{fmtMoney(totalPeriodo)}</p>

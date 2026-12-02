@@ -65,10 +65,14 @@ export class PagoProveedor {
     );
   }
 
-  static async listar({ fecha, desde, hasta } = {}) {
+  static async listar({ fecha, desde, hasta, usuarioId = null } = {}) {
     const cond = [];
     const params = [];
 
+    if (usuarioId != null) {
+      cond.push('p.usuario_id = ?');
+      params.push(usuarioId);
+    }
     if (fecha) {
       cond.push('p.fecha >= ?::date AND p.fecha < (?::date + interval \'1 day\')');
       params.push(fecha, fecha);

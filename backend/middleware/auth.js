@@ -19,6 +19,9 @@ export async function authenticate(req, res, next) {
 
   req.accesoExterno = esAccesoDesdeFuera(req);
   try {
+    if (!(await Usuario.estaActivo(req.user.id))) {
+      return res.status(401).json({ error: 'Usuario dado de baja' });
+    }
     if (req.accesoExterno) {
       const permitido = await Usuario.permiteAccesoExterno(req.user.id);
       if (!permitido) {

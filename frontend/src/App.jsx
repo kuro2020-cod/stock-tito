@@ -17,6 +17,7 @@ import Incidencias from './pages/Incidencias'
 import Estadisticas from './pages/Estadisticas'
 import Ventas from './pages/Ventas'
 import Usuarios from './pages/Usuarios'
+import TicketImpresion from './pages/TicketImpresion'
 import CierreCaja from './pages/CierreCaja'
 import Promociones from './pages/Promociones'
 import PagoProveedores from './pages/PagoProveedores'
@@ -122,6 +123,14 @@ function AppRoutes() {
           element={
             <AdminOnly>
               <Usuarios />
+            </AdminOnly>
+          }
+        />
+        <Route
+          path="/ticket"
+          element={
+            <AdminOnly>
+              <TicketImpresion />
             </AdminOnly>
           }
         />

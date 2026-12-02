@@ -1,13 +1,13 @@
 import db from '../database/db.js';
 import { condicionPeriodoCaja, fechaLocalISO, normalizarFechaISO } from '../utils/fechaCaja.js';
 import { METODOS_VENTA, metodosVacios, metodosProveedorVacios } from '../utils/metodosPago.js';
-import { aliasesUsuario, esUsuarioVendedor } from '../utils/usuarioAliases.js';
+import { aliasesUsuario } from '../utils/usuarioAliases.js';
 import { AperturaCaja } from '../models/AperturaCaja.js';
 
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 
-function filtroPorVendedor(authUser) {
-  if (!authUser?.id || !esUsuarioVendedor(authUser)) return null;
+function filtroPorUsuario(authUser) {
+  if (!authUser?.id) return null;
   return {
     usuarioId: authUser.id,
     aliases: aliasesUsuario(authUser)
@@ -623,32 +623,19 @@ export function construirDetalleCierre(
   return detalle;
 }
 
-/**
- * Ajusta el efectivo neto del cierre por la diferencia de fondo:
- * diferencia = monto_apertura − fondo_siguiente
- * - Si dejás MÁS que el inicio → se RESTA del efectivo (queda en caja).
- * - Si dejás MENOS que el inicio → se SUMA al efectivo.
- * (ej. inicio 30000, deja 40000 → −10000 al efectivo).
- */
-export function aplicarAjusteFondoCaja(resumen, montoApertura, fondoSiguiente, metaApertura = {}) {
-  const apertura = round2(montoApertura);
-  const fondo = round2(fondoSiguiente);
-  const diferencia = round2(apertura - fondo);
-
+/** Suma (o resta) un delta al efectivo neto y al total del resumen. */
+function aplicarDeltaEfectivo(resumen, delta, nombreCampo) {
+  const diferencia = round2(delta);
   const metodos = { ...(resumen.metodos || {}) };
   const efBase = { ...(metodos.efectivo || {}) };
-  const netoSinAjuste = round2(efBase.neto ?? efBase.total ?? 0);
-  const netoAjustado = round2(netoSinAjuste + diferencia);
-
+  const netoPrevio = round2(efBase.neto ?? efBase.total ?? 0);
+  const netoAjustado = round2(netoPrevio + diferencia);
   metodos.efectivo = {
     ...efBase,
     neto: netoAjustado,
     total: netoAjustado,
-    ajuste_fondo: diferencia,
-    neto_sin_ajuste_fondo: netoSinAjuste
+    [nombreCampo]: diferencia
   };
-
-  const totalGeneralNeto = round2(Number(resumen.totalGeneralNeto || 0) + diferencia);
 
   const detalleBase =
     resumen.detalleCierre && typeof resumen.detalleCierre === 'object'
@@ -660,38 +647,93 @@ export function aplicarAjusteFondoCaja(resumen, montoApertura, fondoSiguiente, m
     ...efDet,
     neto: netoAjustado,
     total: netoAjustado,
-    ajuste_fondo: diferencia,
-    neto_sin_ajuste_fondo: netoSinAjuste
-  };
-
-  const detalleCierre = {
-    ...detalleBase,
-    neto: netoDetalle,
-    apertura_caja: {
-      monto_apertura: apertura,
-      fondo_siguiente: fondo,
-      diferencia_fondo: diferencia,
-      ...metaApertura
-    }
+    [nombreCampo]: diferencia
   };
 
   return {
     ...resumen,
     metodos,
-    totalGeneralNeto,
-    totalGeneral: totalGeneralNeto,
-    diferenciaFondo: diferencia,
-    detalleCierre
+    totalGeneralNeto: round2(Number(resumen.totalGeneralNeto || 0) + diferencia),
+    totalGeneral: round2(Number(resumen.totalGeneralNeto || 0) + diferencia),
+    detalleCierre: { ...detalleBase, neto: netoDetalle }
   };
 }
 
+/**
+ * Diferencia entre el fondo anterior y el efectivo con el que se abre.
+ * Abrir con MÁS que el fondo anterior → baja el efectivo (entró plata a la caja).
+ * Abrir con MENOS → sube el efectivo (salió plata de la caja).
+ */
+export function conAjusteApertura(resumen, apertura) {
+  if (!apertura) return resumen;
+  const referencia =
+    apertura.monto_referencia == null || apertura.monto_referencia === ''
+      ? null
+      : round2(apertura.monto_referencia);
+  const ajuste = referencia == null ? 0 : round2(referencia - Number(apertura.monto_apertura));
+  const base = ajuste === 0 ? resumen : aplicarDeltaEfectivo(resumen, ajuste, 'ajuste_apertura');
+  const detalle = {
+    ...(base.detalleCierre || {}),
+    apertura_caja: {
+      ...(base.detalleCierre?.apertura_caja || {}),
+      monto_apertura: round2(apertura.monto_apertura),
+      monto_referencia: referencia,
+      ajuste_apertura: ajuste
+    }
+  };
+  return {
+    ...base,
+    ajusteApertura: ajuste,
+    montoReferenciaApertura: referencia,
+    detalleCierre: detalle
+  };
+}
+
+/**
+ * Ajusta el efectivo neto del cierre por la diferencia de fondo:
+ * diferencia = monto_apertura − fondo_siguiente
+ * - Si dejás MÁS que el inicio → se RESTA del efectivo (queda en caja).
+ * - Si dejás MENOS que el inicio → se SUMA al efectivo.
+ * (ej. inicio 30000, deja 40000 → −10000 al efectivo).
+ */
+export function aplicarAjusteFondoCaja(resumen, montoApertura, fondoSiguiente, metaApertura = {}) {
+  const apertura = round2(montoApertura);
+  const fondo = round2(fondoSiguiente);
+  const diferencia = round2(apertura - fondo);
+  const netoSinAjuste = round2(resumen.metodos?.efectivo?.neto ?? resumen.metodos?.efectivo?.total ?? 0);
+  const ajustado = aplicarDeltaEfectivo(resumen, diferencia, 'ajuste_fondo');
+  const metodos = { ...ajustado.metodos };
+  metodos.efectivo = { ...metodos.efectivo, neto_sin_ajuste_fondo: netoSinAjuste };
+  const detalleNeto = { ...(ajustado.detalleCierre?.neto || {}) };
+  detalleNeto.efectivo = { ...(detalleNeto.efectivo || {}), neto_sin_ajuste_fondo: netoSinAjuste };
+
+  return {
+    ...ajustado,
+    metodos,
+    diferenciaFondo: diferencia,
+    detalleCierre: {
+      ...ajustado.detalleCierre,
+      neto: detalleNeto,
+      apertura_caja: {
+        ...(ajustado.detalleCierre?.apertura_caja || {}),
+        monto_apertura: apertura,
+        fondo_siguiente: fondo,
+        diferencia_fondo: diferencia,
+        ...metaApertura
+      }
+    }
+  };
+}
+
+/**
+ * @param {{ authUser?: object, todas?: boolean }} options
+ *   Por defecto, la caja del usuario. `todas` (solo ADMIN): el día completo de todas las cajas.
+ */
 export async function getResumenCaja(fecha, options = {}) {
-  const { authUser } = options;
-  const filtro = filtroPorVendedor(authUser);
-  const aperturaUsuario = filtro
-    ? await AperturaCaja.getAbierta(filtro.usuarioId)
-    : await AperturaCaja.getAbierta();
-  const desdeUltimoCierre = await resolverDesdeTimestamp(fecha, filtro, aperturaUsuario);
+  const { authUser, todas = false } = options;
+  const filtro = todas ? null : filtroPorUsuario(authUser);
+  const aperturaUsuario = filtro ? await AperturaCaja.getAbierta(filtro.usuarioId) : null;
+  const desdeUltimoCierre = filtro ? await resolverDesdeTimestamp(fecha, filtro, aperturaUsuario) : null;
   const periodo = resolverPeriodo(fecha, desdeUltimoCierre, aperturaUsuario);
   const ventas = await resumenVentasPorMetodo(periodo, filtro);
   const proveedores = await resumenPagosProveedores(periodo, filtro);
@@ -728,7 +770,7 @@ export async function getResumenCaja(fecha, options = {}) {
   // Fecha de caja del turno (día de apertura) si cruza medianoche.
   const fechaCaja = periodo.modo === 'turno' ? periodo.fecha : fecha;
 
-  return {
+  const resumen = {
     fecha: fechaCaja,
     fechaSolicitada: fecha,
     periodo,
@@ -763,4 +805,6 @@ export async function getResumenCaja(fecha, options = {}) {
       ingresosEfectivo
     )
   };
+
+  return conAjusteApertura(resumen, aperturaUsuario);
 }

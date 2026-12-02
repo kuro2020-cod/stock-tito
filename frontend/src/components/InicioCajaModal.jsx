@@ -6,8 +6,8 @@ const fmtMoney = (n) =>
 
 /**
  * Modal obligatorio de inicio de caja al entrar a Ventas.
- * USER: monto fijo = fondo del turno anterior (no editable).
- * ADMIN: puede modificar el monto.
+ * El monto es el efectivo de la caja. Si se baja o se sube respecto del fondo anterior,
+ * el efectivo del turno cambia en el mismo sentido.
  */
 export default function InicioCajaModal({
   sugerido = null,
@@ -60,6 +60,17 @@ export default function InicioCajaModal({
     onConfirm(Math.round(n * 100) / 100)
   }
 
+  const montoNum = (() => {
+    const raw = String(monto).trim().replace(',', '.')
+    const n = parseFloat(raw)
+    if (!Number.isFinite(n) || n < 0) return null
+    return Math.round(n * 100) / 100
+  })()
+  const difApertura =
+    puedeEditarMonto && sugerido != null && Number(sugerido) >= 0 && montoNum != null
+      ? Math.round((Number(sugerido) - montoNum) * 100) / 100
+      : null
+
   return (
     <div
       className="modal-scrim fixed inset-0 z-[100] flex items-center justify-center p-4"
@@ -79,7 +90,7 @@ export default function InicioCajaModal({
           </h3>
           <p className="text-sm text-emerald-50/95 mt-1">
             {puedeEditarMonto
-              ? 'Indicá con cuánto efectivo cuenta la caja al comenzar el turno.'
+              ? 'Indicá el efectivo de la caja. Si ponés más que el fondo anterior, el efectivo del turno baja. Si ponés menos, sube.'
               : 'Confirmá el inicio de caja con el fondo dejado por el turno anterior.'}
           </p>
         </div>
@@ -125,6 +136,24 @@ export default function InicioCajaModal({
             />
           </div>
 
+          {difApertura != null && (
+            <p
+              className={`text-sm rounded-lg border px-3 py-2 ${
+                difApertura === 0
+                  ? 'border-gray-200 bg-gray-50 text-gray-700'
+                  : difApertura > 0
+                    ? 'border-sky-200 bg-sky-50 text-sky-950'
+                    : 'border-amber-200 bg-amber-50 text-amber-950'
+              }`}
+            >
+              {difApertura === 0
+                ? 'Mismo efectivo que dejó el turno anterior. El efectivo del turno no cambia.'
+                : difApertura > 0
+                  ? `Hay menos en la caja: el efectivo del turno sube ${fmtMoney(difApertura)}.`
+                  : `Hay más en la caja: el efectivo del turno baja ${fmtMoney(Math.abs(difApertura))}.`}
+            </p>
+          )}
+
           {error ? (
             <p className="flex items-start gap-2 text-sm text-red-700 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
               <AlertCircle size={16} className="shrink-0 mt-0.5" />
@@ -133,7 +162,7 @@ export default function InicioCajaModal({
           ) : (
             <p className="text-[11px] text-gray-500">
               {puedeEditarMonto
-                ? 'Este monto quedará registrado y se mostrará al cerrar la caja.'
+                ? 'Este monto queda como apertura del turno. En el cierre se edita aparte cuánto se deja.'
                 : 'El monto no se puede modificar. Solo un administrador puede cambiarlo.'}
             </p>
           )}

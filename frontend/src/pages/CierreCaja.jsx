@@ -3,9 +3,9 @@ import { useLocation } from 'react-router-dom'
 import { Banknote, Calendar, CheckCircle2, Printer, AlertCircle } from 'lucide-react'
 import { cierreCajaAPI } from '../services/api'
 import { useAuth } from '../context/AuthContext'
-import { esRolAdmin } from '../utils/roles'
 import { hoyLocalISO } from '../utils/fechas'
 import { claseMontoNeto, listaRubrosDashboard, SUBTITULO_RUBROS_CIERRE } from '../utils/cierreCajaDisplay'
+import SelectorCaja from '../components/SelectorCaja'
 
 const fmtMoney = (n) =>
   `$${Number(n || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -49,16 +49,16 @@ const TarjetaMetodo = ({ titulo, subtitulo, metodos, keys, colorClass = 'text-gr
 
 const CierreCaja = () => {
   const location = useLocation()
-  const { marcarCajaCerrada, cajaBloqueada, user } = useAuth()
-  const esAdmin = esRolAdmin(user?.rol)
+  const { marcarCajaCerrada, cajaBloqueada } = useAuth()
   const [fecha, setFecha] = useState(() => hoyLocalISO())
   const [resumen, setResumen] = useState(null)
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [observaciones, setObservaciones] = useState('')
-  /** 'mismo' = dejar el monto de apertura; 'otro' = monto distinto (solo ADMIN) */
+  /** 'mismo' = dejar el monto de apertura; 'otro' = otro efectivo en la caja */
   const [fondoModo, setFondoModo] = useState('mismo')
   const [fondoOtro, setFondoOtro] = useState('')
+  const [todasLasCajas, setTodasLasCajas] = useState(false)
 
   const ventasMetodos = useMemo(() => resumen?.metodos || {}, [resumen])
   const proveedoresMetodos = useMemo(() => resumen?.pagosProveedores?.metodos || {}, [resumen])
@@ -70,23 +70,18 @@ const CierreCaja = () => {
   const aperturaAbierta = aperturaEstado?.apertura || null
   const montoApertura =
     aperturaAbierta?.monto_apertura != null ? Number(aperturaAbierta.monto_apertura) : null
-  const hayInicioCaja = Boolean(aperturaAbierta)
+  const hayInicioCaja = Boolean(aperturaAbierta) && !todasLasCajas
 
   const fondoPreview = useMemo(() => {
     if (!hayInicioCaja || montoApertura == null) return null
-    // USER siempre deja el mismo monto de apertura.
-    if (!esAdmin || fondoModo === 'mismo') return Math.round(montoApertura * 100) / 100
+    if (fondoModo === 'mismo') return Math.round(montoApertura * 100) / 100
     const raw = String(fondoOtro)
       .trim()
       .replace(',', '.')
     const n = parseFloat(raw)
     if (!Number.isFinite(n) || n < 0) return null
     return Math.round(n * 100) / 100
-  }, [hayInicioCaja, montoApertura, fondoModo, fondoOtro, esAdmin])
-
-  useEffect(() => {
-    if (!esAdmin) setFondoModo('mismo')
-  }, [esAdmin])
+  }, [hayInicioCaja, montoApertura, fondoModo, fondoOtro])
 
   const diferenciaFondo = useMemo(() => {
     if (fondoPreview == null || montoApertura == null) return 0
@@ -94,6 +89,9 @@ const CierreCaja = () => {
     return Math.round((montoApertura - fondoPreview) * 100) / 100
   }, [fondoPreview, montoApertura])
 
+  const ajusteApertura = Number(resumen?.ajusteApertura || 0)
+  const montoReferencia =
+    resumen?.montoReferenciaApertura != null ? Number(resumen.montoReferenciaApertura) : null
   const efectivoNetoBase = Number(resumen?.metodos?.efectivo?.neto ?? resumen?.metodos?.efectivo?.total ?? 0)
   const efectivoNetoAjustado = Math.round((efectivoNetoBase + diferenciaFondo) * 100) / 100
   const netoDiaAjustado = Math.round((Number(resumen?.totalGeneralNeto || 0) + diferenciaFondo) * 100) / 100
@@ -102,10 +100,10 @@ const CierreCaja = () => {
   const cierresMiosEnFecha = resumen?.cierresMiosEnFecha ?? 0
   const puedeConfirmarCierre = !cajaBloqueada && hayInicioCaja
 
-  const cargar = async (fechaTarget = fecha) => {
+  const cargar = async (fechaTarget = fecha, todas = todasLasCajas) => {
     setLoading(true)
     try {
-      const { data } = await cierreCajaAPI.getResumen(fechaTarget)
+      const { data } = await cierreCajaAPI.getResumen(fechaTarget, { todas })
       setResumen(data)
       // Turno abierto que cruzó medianoche: usar la fecha de inicio de caja.
       if (data?.fecha && data.fecha !== fechaTarget) {
@@ -124,8 +122,9 @@ const CierreCaja = () => {
   }
 
   useEffect(() => {
-    cargar(fecha)
-  }, [fecha])
+    cargar(fecha, todasLasCajas)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fecha, todasLasCajas])
 
   useEffect(() => {
     if (location.pathname === '/cierre-caja') {
@@ -265,6 +264,13 @@ const CierreCaja = () => {
           cuentan todas las ventas desde el inicio de caja (no se reinicia a cero). Si ya hubo cierres en el turno,
           solo se incluyen los movimientos posteriores al último cierre.
         </p>
+        <SelectorCaja todas={todasLasCajas} onChange={setTodasLasCajas} className="mt-4" />
+        {todasLasCajas && (
+          <p className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950">
+            <strong>Todas las cajas:</strong> total del {fecha} sumando lo registrado por todos los usuarios. Es solo
+            de consulta; para cerrar tu turno volvé a «Mi caja».
+          </p>
+        )}
       </div>
 
       <div className="bg-white rounded-xl shadow border border-gray-100 p-5 mb-6 print:hidden">
@@ -337,7 +343,7 @@ const CierreCaja = () => {
         <div className="text-center text-gray-500 py-12">Cargando resumen de caja...</div>
       ) : (
         <>
-          {!hayInicioCaja && (
+          {!hayInicioCaja && !todasLasCajas && (
             <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 print:hidden">
               <div className="font-semibold flex items-center gap-2">
                 <AlertCircle size={16} />
@@ -363,6 +369,15 @@ const CierreCaja = () => {
                   <p className="text-2xl font-extrabold tabular-nums text-emerald-900">
                     {fmtMoney(montoApertura)}
                   </p>
+                  {montoReferencia != null && (
+                    <p className="text-[11px] text-emerald-900 mt-2">
+                      {ajusteApertura === 0
+                        ? `Igual al fondo anterior (${fmtMoney(montoReferencia)}). El efectivo no cambia por la apertura.`
+                        : ajusteApertura < 0
+                          ? `Abriste con más que el fondo anterior (${fmtMoney(montoReferencia)}): el efectivo baja ${fmtMoney(Math.abs(ajusteApertura))}.`
+                          : `Abriste con menos que el fondo anterior (${fmtMoney(montoReferencia)}): el efectivo sube ${fmtMoney(ajusteApertura)}.`}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700/80">
@@ -390,7 +405,6 @@ const CierreCaja = () => {
                 </p>
               )}
 
-              {esAdmin && (
               <div className="mt-4 pt-3 border-t border-emerald-200/80 print:hidden space-y-3">
                 <p className="text-xs font-semibold text-emerald-900">
                   ¿Cuánto dejás en caja para el siguiente turno?
@@ -475,15 +489,10 @@ const CierreCaja = () => {
                   </div>
                 )}
                 <p className="text-[11px] text-emerald-800/90">
-                  Ese monto se sugerirá automáticamente en el próximo inicio de caja.
+                  Si dejás menos, el efectivo del turno sube (sale de la caja). Si dejás más, el efectivo baja
+                  (entra a la caja). Ese monto se sugiere en el próximo inicio.
                 </p>
               </div>
-              )}
-              {!esAdmin && hayInicioCaja && (
-                <p className="mt-3 text-[11px] text-emerald-800/90 print:hidden">
-                  Se deja el mismo monto de inicio ({fmtMoney(montoApertura)}) para el próximo turno.
-                </p>
-              )}
             </div>
           )}
 
@@ -498,7 +507,7 @@ const CierreCaja = () => {
               <div className="font-semibold flex items-center gap-2">
                 <CheckCircle2 size={16} />
                 {cierresDelDia > 1
-                  ? `${cierresDelDia} cierres registrados este día (todos los usuarios)`
+                  ? `${cierresDelDia} cierres registrados este día${todasLasCajas ? ' (todas las cajas)' : ''}`
                   : cierresDelDia === 1
                     ? '1 cierre registrado este día'
                     : 'Sin cierres para esta fecha'}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowDownToLine, CheckCircle2, AlertCircle } from 'lucide-react'
 import { ingresosEfectivoAPI } from '../services/api'
+import SelectorCaja from '../components/SelectorCaja'
 
 const fmtMoney = (n) =>
   `$${Number(n || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -34,18 +35,19 @@ const IngresosEfectivo = () => {
   const [monto, setMonto] = useState('')
   const [motivo, setMotivo] = useState('')
   const [guardando, setGuardando] = useState(false)
+  const [todasLasCajas, setTodasLasCajas] = useState(false)
 
   const loadHistorial = useCallback(async () => {
     setLoadingHist(true)
     try {
-      const { data } = await ingresosEfectivoAPI.listar({ limit: 40 })
+      const { data } = await ingresosEfectivoAPI.listar({ limit: 40, ...(todasLasCajas ? { todas: 1 } : {}) })
       setHistorial(Array.isArray(data) ? data : [])
     } catch (e) {
       console.error(e)
     } finally {
       setLoadingHist(false)
     }
-  }, [])
+  }, [todasLasCajas])
 
   useEffect(() => {
     loadHistorial()
@@ -147,9 +149,12 @@ const IngresosEfectivo = () => {
       </form>
 
       <section className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-gray-100 dark:border-slate-700 flex items-center justify-between">
+        <div className="px-4 py-3 border-b border-gray-100 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-gray-800 dark:text-slate-100">Últimos ingresos</h2>
-          {loadingHist && <span className="text-xs text-gray-500">Cargando…</span>}
+          <div className="flex flex-wrap items-center gap-3">
+            <SelectorCaja todas={todasLasCajas} onChange={setTodasLasCajas} />
+            {loadingHist && <span className="text-xs text-gray-500">Cargando…</span>}
+          </div>
         </div>
         {historial.length === 0 ? (
           <p className="p-6 text-center text-sm text-gray-500 dark:text-slate-400">

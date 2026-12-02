@@ -3,6 +3,8 @@ import { Movimiento } from '../models/Movimiento.js';
 import { PagoProveedor } from '../models/PagoProveedor.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { esRolAdmin } from '../utils/roles.js';
+import { aliasesUsuario } from '../utils/usuarioAliases.js';
+import { verTodasLasCajas, usuarioIdDeCaja } from '../utils/alcanceCaja.js';
 
 const router = express.Router();
 
@@ -44,12 +46,14 @@ router.get('/mis-ventas', async (req, res) => {
 // Obtener todos los movimientos (solo ADMIN), incluye pagos a proveedores
 router.get('/', requireAdmin, async (req, res) => {
   try {
+    const todas = verTodasLasCajas(req);
     const [movimientos, pagos] = await Promise.all([
       Movimiento.getAll({
         limit: req.query.limit,
-        offset: req.query.offset
+        offset: req.query.offset,
+        ventasDe: todas ? null : aliasesUsuario(req.user)
       }),
-      PagoProveedor.listar({})
+      PagoProveedor.listar({ usuarioId: usuarioIdDeCaja(req) })
     ]);
 
     const stock = movimientos.map((m) => ({ ...m, origen: 'stock' }));

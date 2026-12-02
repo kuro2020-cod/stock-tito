@@ -172,7 +172,7 @@ export class Producto {
     return this.getById(lastID);
   }
 
-  static async update(id, productoData) {
+  static async update(id, productoData, usuario = 'Sistema') {
     const { codigo, nombre, descripcion, categoria_id, precio_compra, precio_venta, stock_actual, stock_minimo, unidad_medida, no_controla_stock, no_verifica_vencimiento } = productoData;
     const noControla = esFlagActivo(no_controla_stock);
     const noVerifica = esFlagActivo(no_verifica_vencimiento);
@@ -235,25 +235,44 @@ export class Producto {
       ? (categoria_id === '' || categoria_id == null ? null : categoria_id)
       : productoExistente.categoria_id;
 
-    await db.run(`
-      UPDATE productos
-      SET codigo = ?, nombre = ?, descripcion = ?, categoria_id = ?, 
-          precio_compra = ?, precio_venta = ?, ${
-            deltaStock != null
-              ? 'stock_actual = GREATEST(stock_actual + ?, 0),'
-              : escribirStock
-                ? 'stock_actual = ?,'
-                : ''
-          }
-          stock_minimo = ?, unidad_medida = ?, no_controla_stock = ?,
-          no_verifica_vencimiento = ?, fecha_vencimiento = ?,
-          updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `, [
-      codigo || null, nombre.trim(), descripcion?.trim() || null, catId, precio_compra || 0, precio_venta || 0,
-      ...(deltaStock != null ? [deltaStock] : escribirStock ? [sa] : []),
-      sm, unidad_medida || 'unidad', noControla, noVerifica, fechaVenc, id
-    ]);
+    await db.transaction(async ({ get, run }) => {
+      const antes = await get('SELECT stock_actual FROM productos WHERE id = ? FOR UPDATE', [id]);
+      await run(`
+        UPDATE productos
+        SET codigo = ?, nombre = ?, descripcion = ?, categoria_id = ?, 
+            precio_compra = ?, precio_venta = ?, ${
+              deltaStock != null
+                ? 'stock_actual = GREATEST(stock_actual + ?, 0),'
+                : escribirStock
+                  ? 'stock_actual = ?,'
+                  : ''
+            }
+            stock_minimo = ?, unidad_medida = ?, no_controla_stock = ?,
+            no_verifica_vencimiento = ?, fecha_vencimiento = ?,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `, [
+        codigo || null, nombre.trim(), descripcion?.trim() || null, catId, precio_compra || 0, precio_venta || 0,
+        ...(deltaStock != null ? [deltaStock] : escribirStock ? [sa] : []),
+        sm, unidad_medida || 'unidad', noControla, noVerifica, fechaVenc, id
+      ]);
+
+      // Toda edición manual del stock queda en Movimientos con quién la hizo.
+      if (escribirStock) {
+        const despues = await get('SELECT stock_actual FROM productos WHERE id = ?', [id]);
+        const stockAntes = Number(antes?.stock_actual) || 0;
+        const stockDespues = Number(despues?.stock_actual) || 0;
+        if (Math.abs(stockDespues - stockAntes) > 1e-9) {
+          await run(
+            `
+            INSERT INTO movimientos (producto_id, tipo, cantidad, motivo, usuario)
+            VALUES (?, 'ajuste', ?, ?, ?)
+          `,
+            [id, stockDespues, `Edición manual de stock: ${stockAntes} → ${stockDespues}`, usuario || 'Sistema']
+          );
+        }
+      }
+    });
 
     return this.getById(id);
   }

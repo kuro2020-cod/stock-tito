@@ -127,9 +127,9 @@ export const cigarrillosAPI = {
 }
 
 export const cierreCajaAPI = {
-  getResumen: (fecha) =>
+  getResumen: (fecha, { todas = false } = {}) =>
     api.get('/cierre-caja/resumen', {
-      params: fecha ? { fecha } : undefined
+      params: { ...(fecha ? { fecha } : {}), ...(todas ? { todas: 1 } : {}) }
     }),
   lista: (params) => api.get('/cierre-caja/lista', { params }),
   cerrar: (data) => api.post('/cierre-caja/cerrar', data)
@@ -137,7 +137,8 @@ export const cierreCajaAPI = {
 
 export const cajaAPI = {
   getApertura: () => api.get('/caja/apertura'),
-  abrir: (data) => api.post('/caja/apertura', data)
+  abrir: (data) => api.post('/caja/apertura', data),
+  actualizarMonto: (data) => api.put('/caja/apertura', data)
 }
 
 export const pagosProveedoresAPI = {
@@ -183,6 +184,12 @@ export const ingresosEfectivoAPI = {
 export const faltantesAPI = {
   listar: (params) => api.get('/faltantes', { params }),
   registrar: (data) => api.post('/faltantes', data)
+}
+
+export const ticketConfigAPI = {
+  get: () => api.get('/ticket'),
+  guardar: (data) => api.put('/ticket', data),
+  imprimir: (html) => api.post('/ticket/imprimir', { html })
 }
 
 export const reporteFaltantesAPI = {

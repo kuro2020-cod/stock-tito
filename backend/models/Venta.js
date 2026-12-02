@@ -528,7 +528,7 @@ export class Venta {
             pagosObj ? JSON.stringify(pagosObj) : null,
             d.promo_id,
             d.promo_nombre,
-            d.promo_id ? ventaGrupoId : null,
+            ventaGrupoId,
             d.promo_id ? d.promo_unidades : null
           ]
         );
@@ -587,13 +587,33 @@ export class Venta {
         fiadoId = insF.lastID;
       }
 
+      let pagosTicket = pagosArrayDesdeMontos(merged);
+      if (pagosTicket.length === 0 && metodoPago) {
+        pagosTicket = [{ metodo: metodoPago, monto: totalRed }];
+      }
+
       return {
         movimientoIds,
         totalImporte: totalRed,
         lineas: detalleVenta.length,
         fiadoId,
         montoFiado: montoFiado > 0.009 ? montoFiado : 0,
-        fiadosCobrados: fiadosCobrarIds.length
+        fiadosCobrados: fiadosCobrarIds.length,
+        ticket: {
+          numero: movimientoIds.length ? movimientoIds[0] : null,
+          items: detalleVenta.map((d) => ({
+            nombre: d.nombre,
+            cantidad: d.cantidad,
+            precio: round2(d.precio),
+            subtotal: round2(d.subtotalLinea)
+          })),
+          total: totalRed,
+          metodo: metodoPago,
+          pagos: pagosTicket,
+          cajero: user,
+          motivo: mot,
+          clienteFiado: montoFiado > 0.009 ? String(cliente_fiado || '').trim() : null
+        }
       };
     });
 

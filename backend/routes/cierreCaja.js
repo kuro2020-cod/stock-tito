@@ -4,8 +4,7 @@ import { requireAdmin } from '../middleware/auth.js';
 import { fechaLocalISO, normalizarFechaISO } from '../utils/fechaCaja.js';
 import { getResumenCaja, aplicarAjusteFondoCaja } from '../services/resumenCaja.js';
 import { AperturaCaja } from '../models/AperturaCaja.js';
-import { esUsuarioVendedor } from '../utils/usuarioAliases.js';
-import { esRolAdmin } from '../utils/roles.js';
+import { verTodasLasCajas, usuarioIdDeCaja } from '../utils/alcanceCaja.js';
 
 const router = express.Router();
 
@@ -77,6 +76,11 @@ router.get('/lista', requireAdmin, async (req, res) => {
       cond.push('fecha_cierre <= ?::date');
       params.push(hasta);
     }
+    const usuarioId = usuarioIdDeCaja(req);
+    if (usuarioId != null) {
+      cond.push('usuario_id = ?');
+      params.push(usuarioId);
+    }
     const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
     const rows = await enriquecerAperturaEnCierres(
       await db.all(
@@ -100,33 +104,36 @@ router.get('/lista', requireAdmin, async (req, res) => {
 router.get('/resumen', async (req, res) => {
   try {
     const fechaQuery = normalizarFecha(req.query.fecha) || fechaLocalISO();
-    const resumen = await getResumenCaja(fechaQuery, { authUser: req.user });
+    const todas = verTodasLasCajas(req);
+    const resumen = await getResumenCaja(fechaQuery, { authUser: req.user, todas });
     // Si hay turno abierto (p.ej. pasó medianoche), la fecha de caja es la del inicio de turno.
     const fecha = resumen.fecha || fechaQuery;
     const aperturaEstado = await AperturaCaja.getEstado(req.user);
+    const condCaja = todas ? '' : 'AND usuario_id = ?';
+    const paramsCaja = todas ? [fecha] : [fecha, req.user?.id ?? -1];
     const cierreExistente = await db.get(
       `
       SELECT id, fecha_cierre, total_general, total_movimientos, cerrado_por, observaciones, created_at
       FROM cierres_caja
-      WHERE fecha_cierre = ?::date
+      WHERE fecha_cierre = ?::date ${condCaja}
       ORDER BY id DESC
       LIMIT 1
     `,
-      [fecha]
+      paramsCaja
     );
     const countRow = await db.get(
-      `SELECT COUNT(*)::int AS n FROM cierres_caja WHERE fecha_cierre = ?::date`,
-      [fecha]
+      `SELECT COUNT(*)::int AS n FROM cierres_caja WHERE fecha_cierre = ?::date ${condCaja}`,
+      paramsCaja
     );
     const cierresDelDia = Number(countRow?.n ?? 0);
     const cierres = await db.all(
       `
       SELECT id, fecha_cierre, total_general, total_movimientos, detalle_metodos, cerrado_por, observaciones, created_at
       FROM cierres_caja
-      WHERE fecha_cierre = ?::date
+      WHERE fecha_cierre = ?::date ${condCaja}
       ORDER BY id ASC
     `,
-      [fecha]
+      paramsCaja
     );
     let cierresMiosEnFecha = 0;
     let miCierreEnFecha = null;
@@ -152,6 +159,7 @@ router.get('/resumen', async (req, res) => {
 
     res.json({
       ...resumen,
+      todasLasCajas: todas,
       cierreExistente: cierreExistente || null,
       cierresDelDia,
       cierres: cierres || [],
@@ -174,9 +182,7 @@ router.post('/cerrar', async (req, res) => {
       return res.status(401).json({ error: 'Usuario no identificado' });
     }
 
-    const apertura = esUsuarioVendedor(req.user)
-      ? await AperturaCaja.getAbierta(req.user.id)
-      : await AperturaCaja.getAbierta();
+    const apertura = await AperturaCaja.getAbierta(req.user.id);
     if (!apertura) {
       return res.status(400).json({
         error: 'No hay inicio de caja registrado. Entrá a Ventas y cargá el monto de INICIO DE CAJA.'
@@ -190,11 +196,8 @@ router.post('/cerrar', async (req, res) => {
     }
 
     const fondoRaw = req.body.fondo_siguiente;
-    const esAdmin = esRolAdmin(req.user?.rol);
-    // USER siempre deja el mismo monto de apertura; solo ADMIN puede cambiarlo.
-    const fondo = !esAdmin
-      ? round2(apertura.monto_apertura)
-      : fondoRaw === undefined || fondoRaw === null || fondoRaw === ''
+    const fondo =
+      fondoRaw === undefined || fondoRaw === null || fondoRaw === ''
         ? round2(apertura.monto_apertura)
         : round2(fondoRaw);
     if (!Number.isFinite(fondo) || fondo < 0) {

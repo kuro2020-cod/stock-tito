@@ -18,7 +18,8 @@ export class Usuario {
     return db.all(`
       SELECT id, nombre, apellido, dni, usuario, rol, acceso_externo
       FROM usuario
-      ${ocultarSuper ? "WHERE UPPER(rol) <> 'SUPER'" : ''}
+      WHERE activo = TRUE
+      ${ocultarSuper ? "AND UPPER(rol) <> 'SUPER'" : ''}
       ORDER BY apellido, nombre
     `);
   }
@@ -28,11 +29,16 @@ export class Usuario {
     return db.get(
       `
       SELECT id, nombre, apellido, dni, usuario, rol, acceso_externo
-      FROM usuario WHERE id = ?
+      FROM usuario WHERE id = ? AND activo = TRUE
       ${ocultarSuper ? "AND UPPER(rol) <> 'SUPER'" : ''}
     `,
       [id]
     );
+  }
+
+  static async estaActivo(id) {
+    const row = await db.get(`SELECT activo FROM usuario WHERE id = ?`, [id]);
+    return Boolean(row?.activo);
   }
 
   static async permiteAccesoExterno(id) {
@@ -46,7 +52,7 @@ export class Usuario {
    */
   static async autenticar(usuario, clavePlano) {
     const row = await db.get(
-      `SELECT id, nombre, apellido, dni, usuario, rol, clave, acceso_externo FROM usuario WHERE LOWER(usuario) = LOWER(?)`,
+      `SELECT id, nombre, apellido, dni, usuario, rol, clave, acceso_externo FROM usuario WHERE LOWER(usuario) = LOWER(?) AND activo = TRUE`,
       [String(usuario).trim()]
     );
     if (!row) return null;
@@ -86,6 +92,7 @@ export class Usuario {
     const usuarioNorm = usuario.trim().toLowerCase();
     const dniNorm = dni.trim();
 
+    await this._liberarDatosDeBajas(usuarioNorm, dniNorm);
     const dupUsuario = await db.get(
       'SELECT id FROM usuario WHERE LOWER(usuario) = LOWER(?)',
       [usuarioNorm]
@@ -141,6 +148,7 @@ export class Usuario {
     if (!dni) throw new Error('El DNI es requerido');
     if (!usuario) throw new Error('El usuario es requerido');
 
+    await this._liberarDatosDeBajas(usuario, dni);
     if (usuario !== existente.usuario.toLowerCase()) {
       const dup = await db.get(
         'SELECT id FROM usuario WHERE LOWER(usuario) = LOWER(?) AND id != ?',
@@ -175,15 +183,48 @@ export class Usuario {
     return this.getById(id);
   }
 
+  /**
+   * Borra el usuario. Si tiene historial (aperturas o cierres de caja, etc.) no se puede borrar
+   * sin perderlo: se da de baja, se oculta y se liberan usuario y DNI para poder reutilizarlos.
+   */
   static async delete(id, actor = null) {
-    const existente = await db.get('SELECT rol FROM usuario WHERE id = ?', [id]);
+    const existente = await db.get('SELECT rol, usuario, dni FROM usuario WHERE id = ? AND activo = TRUE', [id]);
     if (!existente) {
       throw new Error('Usuario no encontrado');
     }
     if (esRolSuper(existente.rol) && !esRolSuper(actor?.rol)) {
       throw new Error('No se puede eliminar este usuario');
     }
-    await db.run('DELETE FROM usuario WHERE id = ?', [id]);
-    return { success: true };
+    if (actor?.id != null && Number(actor.id) === Number(id)) {
+      throw new Error('No podés eliminar el usuario con el que iniciaste sesión');
+    }
+    try {
+      await db.run('DELETE FROM usuario WHERE id = ?', [id]);
+      return { success: true, dadoDeBaja: false };
+    } catch (error) {
+      if (error.code !== '23503') throw error;
+    }
+    await db.run('UPDATE usuario SET activo = FALSE WHERE id = ?', [id]);
+    await this._liberarDatosDeBajas(existente.usuario, existente.dni);
+    return { success: true, dadoDeBaja: true };
+  }
+
+  /** Renombra usuario y DNI de los dados de baja que coincidan, para que se puedan volver a usar. */
+  static async _liberarDatosDeBajas(usuario, dni) {
+    const bajas = await db.all(
+      `SELECT id, usuario, dni FROM usuario
+       WHERE activo = FALSE AND (LOWER(usuario) = LOWER(?) OR dni = ?)`,
+      [usuario, dni]
+    );
+    for (const b of bajas) {
+      const sufijo = `#baja${b.id}`;
+      const liberar = (valor, max) =>
+        String(valor).includes('#baja') ? valor : `${String(valor).slice(0, max - sufijo.length)}${sufijo}`;
+      await db.run('UPDATE usuario SET usuario = ?, dni = ? WHERE id = ?', [
+        liberar(b.usuario, 100),
+        liberar(b.dni, 32),
+        b.id
+      ]);
+    }
   }
 }

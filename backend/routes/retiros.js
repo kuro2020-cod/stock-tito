@@ -1,5 +1,6 @@
 import express from 'express';
 import { Retiro } from '../models/Retiro.js';
+import { usuarioIdDeCaja } from '../utils/alcanceCaja.js';
 
 const router = express.Router();
 
@@ -16,7 +17,8 @@ router.get('/', async (req, res) => {
       limit: req.query.limit,
       offset: req.query.offset,
       desde: normalizarFecha(req.query.desde),
-      hasta: normalizarFecha(req.query.hasta)
+      hasta: normalizarFecha(req.query.hasta),
+      usuarioId: usuarioIdDeCaja(req)
     });
     res.json(rows);
   } catch (error) {

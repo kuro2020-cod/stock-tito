@@ -24,4 +24,16 @@ router.post('/apertura', async (req, res) => {
   }
 });
 
+router.put('/apertura', async (req, res) => {
+  try {
+    const apertura = await AperturaCaja.actualizarMonto({
+      monto: req.body.monto ?? req.body.monto_apertura,
+      authUser: req.user
+    });
+    res.json({ apertura });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
 export default router;

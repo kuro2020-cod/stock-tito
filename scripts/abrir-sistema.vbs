@@ -30,7 +30,7 @@ If ok Then
   If fso.FileExists(scriptDir & "\tunel-oculto.vbs") Then
     sh.Run "wscript.exe """ & scriptDir & "\tunel-oculto.vbs""", 0, False
   End If
-  sh.Run url, 1, False
+  sh.Run "wscript.exe """ & scriptDir & "\abrir-navegador-impresion.vbs"" """ & url & """", 1, False
 Else
   MsgBox "El sistema no arranco." & vbCrLf & vbCrLf & _
          "Hacé esto:" & vbCrLf & _

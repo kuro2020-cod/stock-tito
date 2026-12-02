@@ -77,3 +77,98 @@ export function consolidarPromosEnMovimientos(lista) {
 
   return out
 }
+
+const round2Venta = (n) => Math.round(Number(n || 0) * 100) / 100
+
+function armarFilaVenta(lineas) {
+  const ordenadas = [...lineas].sort((a, b) => Number(a.id) - Number(b.id))
+  const primera = ordenadas[0]
+  const numero = Number(primera.id)
+  const importe = round2Venta(
+    ordenadas.reduce((s, x) => s + Number(x.cantidad || 0) * Number(x.precio_unitario || 0), 0)
+  )
+  const desglose = {}
+  let tieneDesglose = false
+  for (const linea of ordenadas) {
+    const pagos = parsePagosDesglose(linea)
+    if (!pagos) continue
+    tieneDesglose = true
+    for (const [k, v] of Object.entries(pagos)) {
+      if (Number(v) > 0) desglose[k] = round2Venta((desglose[k] || 0) + Number(v))
+    }
+  }
+  const metodos = [...new Set(ordenadas.map((l) => l.metodo_pago).filter(Boolean))]
+  const metodo = tieneDesglose && Object.keys(desglose).length > 1
+    ? 'mixto'
+    : metodos.length === 1
+      ? metodos[0]
+      : metodos.length > 1
+        ? 'mixto'
+        : primera.metodo_pago
+  const nombres = ordenadas.map((l) => l.producto_nombre).filter(Boolean).join(' ')
+  return {
+    ...primera,
+    id: `venta-${numero}`,
+    fecha: primera.fecha,
+    tipo: 'salida',
+    producto_nombre: `VENTA Nº ${numero}`,
+    producto_codigo: '',
+    cantidad: ordenadas.length,
+    precio_unitario: null,
+    metodo_pago: metodo,
+    pagos_desglose: tieneDesglose ? desglose : primera.pagos_desglose,
+    motivo: '',
+    usuario: primera.usuario,
+    _esVentaAgrupada: true,
+    _lineas: ordenadas,
+    _numeroVenta: numero,
+    _importeVenta: importe,
+    _busqueda: `venta ${numero} ${nombres} ${primera.usuario || ''}`.toLowerCase()
+  }
+}
+
+/** Junta las líneas de una misma venta en una sola fila. El resto de movimientos queda igual. */
+export function agruparVentasEnMovimientos(lista) {
+  const otros = []
+  const salidas = []
+  for (const m of lista || []) {
+    if (m?.tipo === 'salida') salidas.push(m)
+    else otros.push(m)
+  }
+
+  const asc = [...salidas].sort(
+    (a, b) => new Date(a.fecha) - new Date(b.fecha) || Number(a.id) - Number(b.id)
+  )
+  const grupos = []
+  for (const m of asc) {
+    if (m.venta_grupo_id) {
+      const key = `g:${m.venta_grupo_id}`
+      let grupo = grupos.find((g) => g.key === key)
+      if (!grupo) {
+        grupo = { key, lineas: [] }
+        grupos.push(grupo)
+      }
+      grupo.lineas.push(m)
+      continue
+    }
+    const t = new Date(m.fecha).getTime()
+    const ultimo = grupos[grupos.length - 1]
+    const tUltimo = ultimo ? new Date(ultimo.lineas[ultimo.lineas.length - 1].fecha).getTime() : 0
+    const mismoTurno =
+      ultimo &&
+      !ultimo.key.startsWith('g:') &&
+      ultimo.lineas[0].usuario === m.usuario &&
+      ultimo.lineas[0].metodo_pago === m.metodo_pago &&
+      Number.isFinite(t) &&
+      Math.abs(t - tUltimo) <= 3000
+    if (mismoTurno) ultimo.lineas.push(m)
+    else grupos.push({ key: `s:${m.id}`, lineas: [m] })
+  }
+
+  const filas = [
+    ...grupos.map((g) => armarFilaVenta(g.lineas)),
+    ...otros
+  ]
+  filas.sort((a, b) => new Date(b.fecha) - new Date(a.fecha) || Number(b.id) - Number(a.id))
+  return filas
+}

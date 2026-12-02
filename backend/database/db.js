@@ -210,24 +210,6 @@ const initDatabase = async () => {
       ALTER TABLE productos
       ADD COLUMN IF NOT EXISTS no_verifica_vencimiento BOOLEAN NOT NULL DEFAULT FALSE
     `);
-    await query(`
-      UPDATE productos
-      SET no_controla_stock = TRUE,
-          stock_actual = 0,
-          stock_minimo = 0
-      WHERE no_controla_stock = FALSE
-        AND (
-          (
-            (LOWER(nombre) LIKE '%cafe%' OR LOWER(nombre) LIKE '%café%')
-            AND (LOWER(nombre) LIKE '%maquin%' OR LOWER(nombre) LIKE '%máquin%')
-          )
-          OR LOWER(nombre) LIKE '%cafe (maquina)%'
-          OR LOWER(nombre) LIKE '%café (máquina)%'
-          OR LOWER(nombre) LIKE '%cafe maquina%'
-          OR LOWER(nombre) LIKE '%café máquina%'
-        )
-    `);
-
     // Revertir columnas de "abrir caja" si existían
     await query(`DROP INDEX IF EXISTS idx_productos_contenido`);
     await query(`
@@ -366,6 +348,12 @@ const initDatabase = async () => {
       ADD COLUMN IF NOT EXISTS acceso_externo BOOLEAN NOT NULL DEFAULT TRUE
     `);
 
+    // Baja de usuarios con historial (cajas, cierres): se ocultan en lugar de borrarse
+    await query(`
+      ALTER TABLE usuario
+      ADD COLUMN IF NOT EXISTS activo BOOLEAN NOT NULL DEFAULT TRUE
+    `);
+
     await query(`
       ALTER TABLE cierres_caja
       ADD COLUMN IF NOT EXISTS usuario_id INTEGER REFERENCES usuario(id)
@@ -403,6 +391,10 @@ const initDatabase = async () => {
       CREATE INDEX IF NOT EXISTS idx_aperturas_caja_usuario_abierta
         ON aperturas_caja(usuario_id)
         WHERE abierta = TRUE
+    `);
+    await query(`
+      ALTER TABLE aperturas_caja
+      ADD COLUMN IF NOT EXISTS monto_referencia NUMERIC(14, 2)
     `);
 
     await query(`
@@ -767,6 +759,31 @@ const initDatabase = async () => {
     await query(`
       INSERT INTO config_reporte_faltantes (id, email_destino, hora_envio, activo)
       VALUES (1, 'bruno.german99@gmail.com', '22:00', TRUE)
+      ON CONFLICT (id) DO NOTHING
+    `);
+
+    await query(`
+      CREATE TABLE IF NOT EXISTS config_ticket (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        nombre_negocio VARCHAR(80) NOT NULL DEFAULT '',
+        direccion VARCHAR(120) NOT NULL DEFAULT '',
+        telefono VARCHAR(40) NOT NULL DEFAULT '',
+        cuit VARCHAR(20) NOT NULL DEFAULT '',
+        leyenda_pie VARCHAR(160) NOT NULL DEFAULT 'Gracias por su compra',
+        mostrar_fecha BOOLEAN NOT NULL DEFAULT TRUE,
+        mostrar_hora BOOLEAN NOT NULL DEFAULT TRUE,
+        mostrar_cajero BOOLEAN NOT NULL DEFAULT TRUE,
+        mostrar_metodo_pago BOOLEAN NOT NULL DEFAULT TRUE,
+        mostrar_numero BOOLEAN NOT NULL DEFAULT TRUE,
+        ancho_mm SMALLINT NOT NULL DEFAULT 80,
+        imprimir_automatico BOOLEAN NOT NULL DEFAULT TRUE,
+        actualizado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        actualizado_por VARCHAR(255)
+      )
+    `);
+    await query(`
+      INSERT INTO config_ticket (id)
+      VALUES (1)
       ON CONFLICT (id) DO NOTHING
     `);
 

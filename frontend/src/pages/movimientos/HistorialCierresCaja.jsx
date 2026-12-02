@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { cierreCajaAPI } from '../../services/api'
+import SelectorCaja from '../../components/SelectorCaja'
 import { ArrowLeft, ChevronDown, FileDown } from 'lucide-react'
 import {
   fmtMoney,
@@ -57,11 +58,12 @@ const HistorialCierresCaja = () => {
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState(1)
   const [abiertos, setAbiertos] = useState(() => new Set())
+  const [todasLasCajas, setTodasLasCajas] = useState(false)
 
   const cargar = useCallback(async () => {
     setLoading(true)
     try {
-      const params = {}
+      const params = todasLasCajas ? { todas: 1 } : {}
       if (desde) params.desde = desde
       if (hasta) params.hasta = hasta
       const { data } = await cierreCajaAPI.lista(params)
@@ -74,7 +76,7 @@ const HistorialCierresCaja = () => {
     } finally {
       setLoading(false)
     }
-  }, [desde, hasta])
+  }, [desde, hasta, todasLasCajas])
 
   useEffect(() => {
     cargar()
@@ -439,10 +441,11 @@ const HistorialCierresCaja = () => {
       </div>
 
       <h2 className="page-title mb-2">Historial de cierres de caja</h2>
-      <p className="text-gray-600 mb-6">
-        Listado de todos los cierres registrados, del <strong>más reciente al más antiguo</strong>. Sin fechas se
-        muestran todos; podés filtrar por fecha de caja.
+      <p className="text-gray-600 mb-4">
+        Listado de {todasLasCajas ? 'los cierres de todas las cajas' : 'tus cierres'}, del{' '}
+        <strong>más reciente al más antiguo</strong>. Sin fechas se muestran todos; podés filtrar por fecha de caja.
       </p>
+      <SelectorCaja todas={todasLasCajas} onChange={setTodasLasCajas} className="mb-6" />
 
       <div className="bg-white rounded-lg shadow border border-gray-100 p-4 mb-6">
         <div className="flex flex-col sm:flex-row flex-wrap gap-4 items-end">
